@@ -1,0 +1,13 @@
+deployment {
+  environment local 'Local Docker' {
+    dockerEngine engine 'Docker Engine' {
+      dockerContainer catalogService 'catalog-service' {
+        instanceOf marketplace.catalog
+      }
+
+      dockerContainer likec4Viewer 'likec4-viewer' {
+        description 'Interactive diagrams viewer (likec4/likec4 serve)'
+      }
+    }
+  }
+}

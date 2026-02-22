@@ -1,0 +1,35 @@
+views {
+  view landscape {
+    title 'Marketplace - System Landscape'
+    include *
+  }
+
+  view containers of marketplace {
+    title 'Marketplace - Containers'
+    include *
+    include buyer
+    include seller
+    include paymentProvider
+    include msgProvider
+  }
+
+  view catalog_components of marketplace.catalog {
+    title 'Catalog Service - Components'
+    include *
+  }
+
+  view order_components of marketplace.orders {
+    title 'Order Service - Components'
+    include *
+  }
+
+  view payment_components of marketplace.payments {
+    title 'Payment Service - Components'
+    include *
+  }
+
+  deployment view localDocker {
+    title 'Deployment - Local Docker'
+    include local.**
+  }
+}
