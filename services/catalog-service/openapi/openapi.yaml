@@ -1,0 +1,409 @@
+openapi: 3.0.3
+info:
+  title: Catalog Service API
+  version: 0.1.0
+  description: Product CRUD contract for the marketplace catalog service.
+
+servers:
+  - url: http://localhost:8080
+    description: Local development
+
+tags:
+  - name: Products
+    description: Product management endpoints
+
+paths:
+  /products:
+    post:
+      tags:
+        - Products
+      summary: Create product
+      operationId: createProduct
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductCreate'
+      responses:
+        '201':
+          description: Product created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    get:
+      tags:
+        - Products
+      summary: List products
+      operationId: listProducts
+      parameters:
+        - name: page
+          in: query
+          description: Zero-based page index
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          description: Page size
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            default: 20
+        - name: status
+          in: query
+          description: Exact status filter
+          required: false
+          schema:
+            $ref: '#/components/schemas/ProductStatus'
+        - name: category
+          in: query
+          description: Exact category filter
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+      responses:
+        '200':
+          description: Paginated product list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductPageResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /products/{id}:
+    get:
+      tags:
+        - Products
+      summary: Get product by id
+      operationId: getProductById
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+      responses:
+        '200':
+          description: Product found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/ProductNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    put:
+      tags:
+        - Products
+      summary: Update product
+      operationId: updateProduct
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductUpdate'
+      responses:
+        '200':
+          description: Product updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/ProductNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    delete:
+      tags:
+        - Products
+      summary: Archive product (soft delete)
+      operationId: archiveProduct
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+      responses:
+        '200':
+          description: Product archived
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/ProductNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  parameters:
+    ProductId:
+      name: id
+      in: path
+      required: true
+      description: Product identifier
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    ValidationError:
+      description: Request validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error_code: VALIDATION_ERROR
+            message: Request validation failed
+            details:
+              violations:
+                - field: name
+                  message: must have length between 1 and 255
+                - field: price
+                  message: must be greater than or equal to 0.01
+
+    ProductNotFound:
+      description: Product was not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error_code: PRODUCT_NOT_FOUND
+            message: Product not found
+            details:
+              id: 5d4d6f73-3d47-4e50-a4ef-7a9ea8f67c78
+
+    InternalError:
+      description: Unexpected server-side error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error_code: INTERNAL_ERROR
+            message: Internal server error
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required:
+        - error_code
+        - message
+      properties:
+        error_code:
+          type: string
+          description: |
+            Machine-readable error code.
+            For stage 1-6 catalog API this is typically one of:
+            PRODUCT_NOT_FOUND, VALIDATION_ERROR, INTERNAL_ERROR.
+        message:
+          type: string
+          description: Human-readable description
+        details:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: Optional structured details. Validation errors use details.violations[]
+
+    ValidationViolation:
+      type: object
+      required:
+        - field
+        - message
+      properties:
+        field:
+          type: string
+        message:
+          type: string
+
+    ValidationErrorDetails:
+      type: object
+      required:
+        - violations
+      properties:
+        violations:
+          type: array
+          items:
+            $ref: '#/components/schemas/ValidationViolation'
+
+    ProductStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - INACTIVE
+        - ARCHIVED
+
+    ProductCreate:
+      type: object
+      required:
+        - name
+        - price
+        - stock
+        - category
+        - status
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Product name
+        description:
+          type: string
+          nullable: true
+          maxLength: 4000
+          description: Product description
+        price:
+          type: number
+          format: double
+          minimum: 0.01
+          description: Product price. Business meaning is decimal monetary value.
+        stock:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Available stock
+        category:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Product category
+        status:
+          $ref: '#/components/schemas/ProductStatus'
+
+    ProductUpdate:
+      type: object
+      required:
+        - name
+        - price
+        - stock
+        - category
+        - status
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Product name
+        description:
+          type: string
+          nullable: true
+          maxLength: 4000
+          description: Product description
+        price:
+          type: number
+          format: double
+          minimum: 0.01
+          description: Product price. Business meaning is decimal monetary value.
+        stock:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Available stock
+        category:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Product category
+        status:
+          $ref: '#/components/schemas/ProductStatus'
+
+    ProductResponse:
+      type: object
+      required:
+        - id
+        - name
+        - price
+        - stock
+        - category
+        - status
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Product identifier
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Product name
+        description:
+          type: string
+          nullable: true
+          maxLength: 4000
+          description: Product description
+        price:
+          type: number
+          format: double
+          minimum: 0.01
+          description: Product price. Business meaning is decimal monetary value.
+        stock:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Available stock
+        category:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Product category
+        status:
+          $ref: '#/components/schemas/ProductStatus'
+        created_at:
+          type: string
+          format: date-time
+          description: Creation timestamp
+        updated_at:
+          type: string
+          format: date-time
+          description: Last update timestamp
+
+    ProductPageResponse:
+      type: object
+      required:
+        - items
+        - totalElements
+        - page
+        - size
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductResponse'
+        totalElements:
+          type: integer
+          format: int64
+          description: Total number of products that match the filter
+        page:
+          type: integer
+          format: int32
+          description: Current zero-based page index
+        size:
+          type: integer
+          format: int32
+          description: Page size used for the response

@@ -1,0 +1,64 @@
+services:
+  catalog-db:
+    image: postgres:16-alpine
+    environment:
+      - POSTGRES_DB=marketplace
+      - POSTGRES_USER=marketplace
+      - POSTGRES_PASSWORD=marketplace
+    ports:
+      - "5432:5432"
+    volumes:
+      - catalog-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U marketplace -d marketplace"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  flyway:
+    image: flyway/flyway:10-alpine
+    command:
+      - -url=jdbc:postgresql://catalog-db:5432/marketplace
+      - -user=marketplace
+      - -password=marketplace
+      - -table=flyway_schema_history_catalog
+      - -connectRetries=60
+      - migrate
+    volumes:
+      - ./services/catalog-service/db/migrations:/flyway/sql:ro
+    depends_on:
+      catalog-db:
+        condition: service_healthy
+
+  catalog-service:
+    build:
+      context: ./services/catalog-service
+    ports:
+      - "8080:8080"
+    environment:
+      - PORT=8080
+      - VERSION=0.1.0
+      - DATABASE_URL=postgres://marketplace:marketplace@catalog-db:5432/marketplace?sslmode=disable
+    depends_on:
+      catalog-db:
+        condition: service_healthy
+      flyway:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 2s
+      retries: 5
+
+  likec4:
+    image: likec4/likec4:latest
+    working_dir: /data
+    command: ["serve", "--listen", "0.0.0.0"]
+    volumes:
+      - ./docs/likec4:/data
+    ports:
+      - "5173:5173"
+      - "24678:24678"
+
+volumes:
+  catalog-db-data:

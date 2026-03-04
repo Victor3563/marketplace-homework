@@ -1,0 +1,169 @@
+model {
+  // People
+  buyer = actor 'Покупатель' {
+    description 'Смотрит товары, оформляет заказы'
+  }
+  seller = actor 'Продавец' {
+    description 'Размещает и редактирует товары, обрабатывает заказы'
+  }
+
+  // External systems
+  paymentProvider = external 'Payment Provider' {
+    description 'Платёжный провайдер'
+  }
+  msgProvider = external 'Email/SMS/Push Provider' {
+    description 'Провайдер уведомлений'
+  }
+
+  // Marketplace system
+  marketplace = system 'Marketplace' {
+    description 'Платформа: каталог, персонализированная лента, заказы, платежи, уведомления'
+
+    web = container 'Web/Mobile App' {
+      technology 'SPA / Native'
+      description 'Лента, карточка товара, корзина, кабинет продавца'
+      style { shape browser }
+    }
+
+    gateway = container 'API Gateway / BFF' {
+      #critical
+      technology 'HTTP'
+      description 'Единая точка входа: auth, rate limiting, маршрутизация, агрегация'
+    }
+
+    users = container 'User Service' {
+      technology 'HTTP/gRPC'
+      description 'Профили покупателей/продавцов, роли/права'
+    }
+    usersDb = database 'User DB' {
+      technology 'PostgreSQL'
+      description 'Users, Sellers, Roles'
+    }
+
+    catalog = container 'Catalog Service' {
+      technology 'HTTP/gRPC'
+      description 'Товары, категории, атрибуты, управление каталогом продавца'
+
+      // Components
+      api = component 'HTTP API' {
+        description 'Endpoints: health + CRUD товаров'
+        technology 'REST'
+      }
+      application = component 'Application Layer' {
+        description 'Use-cases без бизнес-логики'
+      }
+      repository = component 'Repository' {
+        description 'Доступ к Catalog DB'
+      }
+      outbox = component 'Outbox Publisher' {
+        description 'Публикация ProductCreated/Updated в Event Bus'
+      }
+
+    }
+    catalogDb = database 'Catalog DB' {
+      technology 'PostgreSQL'
+      description 'Products, Categories, Attributes'
+    }
+    search = storage 'Search Index' {
+      technology 'OpenSearch / Elastic'
+      description 'Полнотекстовый поиск по каталогу'
+    }
+
+    feed = container 'Feed Service' {
+      technology 'HTTP/gRPC'
+      description 'Персонализированная выдача и ранжирование'
+    }
+    feedCache = storage 'Feed Cache' {
+      technology 'Redis'
+      description 'Кэш ленты'
+    }
+
+    orders = container 'Order Service' {
+      technology 'HTTP/gRPC'
+      description 'Оформление заказа, статусы, позиции заказа'
+
+      // Components
+      api = component 'HTTP API' { technology 'REST' }
+      workflow = component 'Order Workflow' { description 'Cтатус заказа'}
+      repository = component 'Repository' { description 'Доступ к Order DB'}
+      outbox = component 'Outbox Publisher' { description 'OrderCreated/OrderStatusChanged'}
+
+    }
+    ordersDb = database 'Order DB' {
+      technology 'PostgreSQL'
+      description 'Orders, Items, StatusHistory'
+    }
+
+    payments = container 'Payment Service' {
+      technology 'HTTP/gRPC'
+      description 'Платежи, ledger, идемпотентность, интеграция с провайдером'
+
+      // Components
+      api = component 'HTTP API' { technology 'REST' }
+      provider = component 'Provider Adapter' { description 'Интеграция с payment provider'}
+      ledger = component 'Ledger' { description 'Учёт платежей/возвратов'}
+      repository = component 'Repository' { description 'Доступ к Payment DB'}
+
+    }
+    paymentsDb = database 'Payment DB' {
+      technology 'PostgreSQL'
+      description 'Payments, Ledger'
+    }
+
+    notifications = container 'Notification Service' {
+      technology 'HTTP'
+      description 'Email/SMS/Push уведомления по событиям'
+    }
+    notificationsDb = database 'Notification DB' {
+      technology 'PostgreSQL'
+      description 'Preferences, Templates, DeliveryLogs'
+    }
+
+    collector = container 'Event Collector' {
+      technology 'HTTP'
+      description 'Сбор событий поведения (view/click/purchase)'
+    }
+
+    bus = queue 'Event Bus' {
+      technology 'Kafka / RabbitMQ'
+      description 'Шина событий доменов и поведения'
+    }
+  }
+
+  // Actor relationships
+  buyer -> marketplace.web 'Покупки/заказы'
+  seller -> marketplace.web 'Управление каталогом'
+
+  // Sync (request/response) via gateway
+  marketplace.web -> marketplace.gateway 'API calls' { technology 'HTTPS' }
+  marketplace.gateway -> marketplace.users 'Auth/Profile' { technology 'HTTP/gRPC' }
+  marketplace.gateway -> marketplace.catalog 'Catalog read/write' { technology 'HTTP/gRPC' }
+  marketplace.gateway -> marketplace.feed 'Feed request' { technology 'HTTP/gRPC' }
+  marketplace.gateway -> marketplace.orders 'Checkout/Orders' { technology 'HTTP/gRPC' }
+  marketplace.gateway -> marketplace.payments 'Payment initiation/status' { technology 'HTTP/gRPC' }
+  marketplace.gateway -> marketplace.notifications 'Notification prefs (редко)' { technology 'HTTP' }
+
+  // Data ownership (each service owns its storage)
+  marketplace.users -> marketplace.usersDb 'CRUD' { technology 'SQL' }
+  marketplace.catalog -> marketplace.catalogDb 'CRUD' { technology 'SQL' }
+  marketplace.catalog -> marketplace.search 'Indexing' { technology 'HTTP/Bulk' }
+  marketplace.feed -> marketplace.feedCache 'Cache/read-model' { technology 'Redis' }
+  marketplace.orders -> marketplace.ordersDb 'CRUD' { technology 'SQL' }
+  marketplace.payments -> marketplace.paymentsDb 'CRUD' { technology 'SQL' }
+  marketplace.notifications -> marketplace.notificationsDb 'CRUD' { technology 'SQL' }
+
+  // Async (event-driven)
+  marketplace.orders -[async]-> marketplace.bus 'OrderCreated/OrderStatusChanged' { technology 'publish' }
+  marketplace.payments -[async]-> marketplace.bus 'PaymentSucceeded/PaymentFailed' { technology 'publish' }
+  marketplace.collector -[async]-> marketplace.bus 'UserViewed/Clicked/Purchased' { technology 'publish' }
+  marketplace.catalog -[async]-> marketplace.bus 'ProductCreated/ProductUpdated' { technology 'publish' }
+
+  marketplace.bus -[async]-> marketplace.payments 'OrderCreated' { technology 'consume' }
+  marketplace.bus -[async]-> marketplace.orders 'PaymentSucceeded/PaymentFailed' { technology 'consume' }
+  marketplace.bus -[async]-> marketplace.notifications 'OrderStatusChanged + Payment*' { technology 'consume' }
+  marketplace.bus -[async]-> marketplace.feed 'Behavior + Product events' { technology 'consume' }
+
+  // External integrations
+  marketplace.payments -> paymentProvider 'Charge/Refund' { technology 'HTTPS' }
+  marketplace.notifications -> msgProvider 'Send messages' { technology 'HTTPS' }
+}
